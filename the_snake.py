@@ -1,6 +1,7 @@
+import sys
 from random import randint
 
-import pygame
+import pygame as pg
 
 # Константы для размеров поля и сетки:
 SCREEN_WIDTH, SCREEN_HEIGHT = 640, 480
@@ -13,6 +14,14 @@ UP = (0, -1)
 DOWN = (0, 1)
 LEFT = (-1, 0)
 RIGHT = (1, 0)
+
+# Направления поворота:
+TURNS = {
+    pg.K_UP: (UP, DOWN),
+    pg.K_DOWN: (DOWN, UP),
+    pg.K_LEFT: (LEFT, RIGHT),
+    pg.K_RIGHT: (RIGHT, LEFT),
+}
 
 # Цвет фона:
 BOARD_BACKGROUND_COLOR = (0, 0, 0)
@@ -31,52 +40,74 @@ SPEED = 20
 
 
 # Инициализация Pygame:
-pygame.init()
+pg.init()
 
 # Настройка игрового окна:
-screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), 0, 32)
+screen = pg.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), 0, 32)
 
 # Заголовок окна:
-pygame.display.set_caption('Змейка')
+pg.display.set_caption('Змейка')
 
 # Настройка времени:
-clock = pygame.time.Clock()
+clock = pg.time.Clock()
 
 
 class GameObject:
     """Базовый класс игровых объектов."""
 
-    def __init__(self):
+    def __init__(self, body_color=BOARD_BACKGROUND_COLOR):
         """Инициализирует начальную позицию и цвет объекта."""
         self.position = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
-        self.body_color = None
+        self.body_color = body_color
+
+    def draw_cell(self, position, color=None, draw_border=True):
+        """Отрисовывает одну ячейку игрового поля."""
+        rect = pg.Rect(position, (GRID_SIZE, GRID_SIZE))
+
+        if color is None:
+            color = self.body_color
+
+        pg.draw.rect(screen, color, rect)
+
+        if draw_border:
+            pg.draw.rect(screen, BORDER_COLOR, rect, 1)
 
     def draw(self):
-        """Подготавливает метод отрисовки игрового объекта."""
+        """Метод отрисовки игрового объекта."""
         pass
 
 
 class Apple(GameObject):
     """Класс яблока."""
 
-    def __init__(self):
+    def __init__(self, occupied_positions=None):
         """Инициализирует яблоко и задаёт его случайную позицию."""
-        super().__init__()
-        self.body_color = APPLE_COLOR
-        self.randomize_position()
+        super().__init__(APPLE_COLOR)
+        self.randomize_position(occupied_positions)
 
-    def randomize_position(self):
-        """Размещает яблоко в случайной клетке игрового поля."""
-        self.position = (
-            randint(0, GRID_WIDTH - 1) * GRID_SIZE,
-            randint(0, GRID_HEIGHT - 1) * GRID_SIZE,
-        )
+    def randomize_position(self, occupied_positions=None):
+        """Размещает яблоко в случайной свободной клетке."""
+        if occupied_positions is None:
+            occupied_positions = []
+
+        available_positions = [
+            (x * GRID_SIZE, y * GRID_SIZE)
+            for x in range(GRID_WIDTH)
+            for y in range(GRID_HEIGHT)
+            if (x * GRID_SIZE, y * GRID_SIZE) not in occupied_positions
+        ]
+
+        if available_positions:
+            self.position = available_positions[
+                randint(0, len(available_positions) - 1)
+            ]
+        else:
+            self.position = None
 
     def draw(self):
         """Отрисовывает яблоко на игровом поле."""
-        rect = pygame.Rect(self.position, (GRID_SIZE, GRID_SIZE))
-        pygame.draw.rect(screen, self.body_color, rect)
-        pygame.draw.rect(screen, BORDER_COLOR, rect, 1)
+        if self.position is not None:
+            self.draw_cell(self.position)
 
 
 class Snake(GameObject):
@@ -84,12 +115,11 @@ class Snake(GameObject):
 
     def __init__(self):
         """Инициализирует начальное состояние змейки."""
-        super().__init__()
+        super().__init__(SNAKE_COLOR)
         self.length = 1
         self.positions = [self.position]
         self.direction = RIGHT
         self.next_direction = None
-        self.body_color = SNAKE_COLOR
         self.last = None
 
     def get_head_position(self):
@@ -113,7 +143,6 @@ class Snake(GameObject):
         )
 
         self.positions.insert(0, new_head)
-        self.position = new_head
 
         self.last = None
 
@@ -121,26 +150,18 @@ class Snake(GameObject):
             self.last = self.positions.pop()
 
     def draw(self):
-        """Отрисовывает змейку и очищает клетку прежнего хвоста."""
-        # Отрисовка тела змейки:
-        for position in self.positions[:-1]:
-            rect = pygame.Rect(position, (GRID_SIZE, GRID_SIZE))
-            pygame.draw.rect(screen, self.body_color, rect)
-            pygame.draw.rect(screen, BORDER_COLOR, rect, 1)
+        """Отрисовывает голову змейки и очищает прежнюю клетку хвоста."""
+        self.draw_cell(self.get_head_position())
 
-        # Отрисовка головы змейки:
-        head_rect = pygame.Rect(self.positions[0], (GRID_SIZE, GRID_SIZE))
-        pygame.draw.rect(screen, self.body_color, head_rect)
-        pygame.draw.rect(screen, BORDER_COLOR, head_rect, 1)
-
-        # Очистка клетки, которую покинул хвост:
         if self.last is not None:
-            last_rect = pygame.Rect(self.last, (GRID_SIZE, GRID_SIZE))
-            pygame.draw.rect(screen, BOARD_BACKGROUND_COLOR, last_rect)
+            self.draw_cell(
+                self.last,
+                BOARD_BACKGROUND_COLOR,
+                draw_border=False
+            )
 
     def reset(self):
         """Возвращает змейку в начальное состояние."""
-        self.position = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
         self.length = 1
         self.positions = [self.position]
         self.direction = RIGHT
@@ -150,81 +171,62 @@ class Snake(GameObject):
 
 def handle_keys(game_object):
     """Обрабатывает нажатия клавиш и закрытие окна игры."""
-    for event in pygame.event.get():
-        if event.type == pygame.QUIT:
-            pygame.quit()
-            raise SystemExit
+    for event in pg.event.get():
+        if event.type == pg.QUIT:
+            pg.quit()
+            sys.exit()
 
-        elif event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_UP and game_object.direction != DOWN:
-                game_object.next_direction = UP
+        elif event.type == pg.KEYDOWN:
+            if event.key == pg.K_ESCAPE:
+                pg.quit()
+                sys.exit()
 
-            elif event.key == pygame.K_DOWN and game_object.direction != UP:
-                game_object.next_direction = DOWN
+            if event.key in TURNS:
+                new_direction, opposite = TURNS[event.key]
 
-            elif event.key == pygame.K_LEFT and game_object.direction != RIGHT:
-                game_object.next_direction = LEFT
-
-            elif event.key == pygame.K_RIGHT and game_object.direction != LEFT:
-                game_object.next_direction = RIGHT
+                if game_object.direction != opposite:
+                    game_object.next_direction = new_direction
 
 
 def main():
     """Запускает основной игровой цикл."""
-    try:
-        # Создание игровых объектов:
-        snake = Snake()
-        apple = Apple()
+    snake = Snake()
+    apple = Apple(snake.positions)
 
-        # Яблоко не должно появляться на змейке:
-        while apple.position in snake.positions:
-            apple.randomize_position()
+    # Очистка игрового поля:
+    screen.fill(BOARD_BACKGROUND_COLOR)
 
-        # Очистка игрового поля:
-        screen.fill(BOARD_BACKGROUND_COLOR)
+    while True:
+        # Ограничение скорости игрового цикла:
+        clock.tick(SPEED)
 
-        while True:
-            # Ограничение скорости игрового цикла:
-            clock.tick(SPEED)
+        # Обработка действий пользователя:
+        handle_keys(snake)
 
-            # Обработка действий пользователя:
-            handle_keys(snake)
+        # Обновление направления:
+        snake.update_direction()
 
-            # Обновление направления:
-            snake.update_direction()
+        # Перемещение змейки:
+        snake.move()
 
-            # Перемещение змейки:
-            snake.move()
+        # Проверка, съела ли змейка яблоко:
+        if snake.get_head_position() == apple.position:
+            snake.length += 1
+            apple.randomize_position(snake.positions)
 
-            # Проверка, съела ли змейка яблоко:
-            if snake.get_head_position() == apple.position:
-                snake.length += 1
-                apple.randomize_position()
+        # Проверка столкновения змейки с собой:
+        elif snake.get_head_position() in snake.positions[4:]:
+            snake.reset()
 
-                while apple.position in snake.positions:
-                    apple.randomize_position()
+            # Очистка экрана после сброса игры:
+            screen.fill(BOARD_BACKGROUND_COLOR)
 
-            # Проверка столкновения змейки с собой:
-            if snake.get_head_position() in snake.positions[1:]:
-                snake.reset()
+        # Отрисовка игровых объектов:
+        snake.draw()
+        apple.draw()
 
-                apple.randomize_position()
-
-                while apple.position in snake.positions:
-                    apple.randomize_position()
-
-                # Очистка экрана после сброса игры:
-                screen.fill(BOARD_BACKGROUND_COLOR)
-
-            # Отрисовка игровых объектов:
-            snake.draw()
-            apple.draw()
-
-            # Обновление изображения на экране:
-            pygame.display.update()
-
-    finally:
-        pygame.quit()
+        # Обновление изображения на экране:
+        pg.display.update()
 
 
 if __name__ == '__main__':
