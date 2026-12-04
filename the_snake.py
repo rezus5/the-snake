@@ -1,5 +1,5 @@
 import sys
-from random import randint
+from random import choice
 
 import pygame as pg
 
@@ -8,6 +8,16 @@ SCREEN_WIDTH, SCREEN_HEIGHT = 640, 480
 GRID_SIZE = 20
 GRID_WIDTH = SCREEN_WIDTH // GRID_SIZE
 GRID_HEIGHT = SCREEN_HEIGHT // GRID_SIZE
+
+# Начальная позиция игрового объекта:
+INITIAL_POSITION = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+
+# Все клетки игрового поля:
+GRID_POSITIONS = frozenset(
+    (x * GRID_SIZE, y * GRID_SIZE)
+    for x in range(GRID_WIDTH)
+    for y in range(GRID_HEIGHT)
+)
 
 # Направления движения:
 UP = (0, -1)
@@ -55,17 +65,18 @@ clock = pg.time.Clock()
 class GameObject:
     """Базовый класс игровых объектов."""
 
-    def __init__(self, body_color=BOARD_BACKGROUND_COLOR):
+    def __init__(
+        self, body_color=BOARD_BACKGROUND_COLOR, position=INITIAL_POSITION
+    ):
         """Инициализирует начальную позицию и цвет объекта."""
-        self.position = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+        self.position = position
         self.body_color = body_color
 
     def draw_cell(self, position, color=None, draw_border=True):
         """Отрисовывает одну ячейку игрового поля."""
         rect = pg.Rect(position, (GRID_SIZE, GRID_SIZE))
 
-        if color is None:
-            color = self.body_color
+        color = color or self.body_color
 
         pg.draw.rect(screen, color, rect)
 
@@ -74,33 +85,28 @@ class GameObject:
 
     def draw(self):
         """Метод отрисовки игрового объекта."""
-        pass
+        raise NotImplementedError(
+            f'Метод draw() не переопределён в классе '
+            f'{self.__class__.__name__}.'
+        )
 
 
 class Apple(GameObject):
     """Класс яблока."""
 
-    def __init__(self, occupied_positions=None):
+    def __init__(self, occupied_positions=None, body_color=APPLE_COLOR):
         """Инициализирует яблоко и задаёт его случайную позицию."""
-        super().__init__(APPLE_COLOR)
+        super().__init__(body_color=body_color)
         self.randomize_position(occupied_positions)
 
     def randomize_position(self, occupied_positions=None):
         """Размещает яблоко в случайной свободной клетке."""
-        if occupied_positions is None:
-            occupied_positions = []
+        occupied_positions = occupied_positions or set()
 
-        available_positions = [
-            (x * GRID_SIZE, y * GRID_SIZE)
-            for x in range(GRID_WIDTH)
-            for y in range(GRID_HEIGHT)
-            if (x * GRID_SIZE, y * GRID_SIZE) not in occupied_positions
-        ]
+        available_positions = GRID_POSITIONS - set(occupied_positions)
 
         if available_positions:
-            self.position = available_positions[
-                randint(0, len(available_positions) - 1)
-            ]
+            self.position = choice(tuple(available_positions))
         else:
             self.position = None
 
@@ -113,9 +119,9 @@ class Apple(GameObject):
 class Snake(GameObject):
     """Класс змейки."""
 
-    def __init__(self):
+    def __init__(self, body_color=SNAKE_COLOR, position=INITIAL_POSITION):
         """Инициализирует начальное состояние змейки."""
-        super().__init__(SNAKE_COLOR)
+        super().__init__(body_color=body_color, position=position)
         self.length = 1
         self.positions = [self.position]
         self.direction = RIGHT
@@ -155,9 +161,7 @@ class Snake(GameObject):
 
         if self.last is not None:
             self.draw_cell(
-                self.last,
-                BOARD_BACKGROUND_COLOR,
-                draw_border=False
+                self.last, BOARD_BACKGROUND_COLOR, draw_border=False
             )
 
     def reset(self):
